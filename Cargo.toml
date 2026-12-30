@@ -1,0 +1,11 @@
+[package]
+name = "gpu-path-tracer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+bytemuck = "1.25.2"
+pollster = { version = "1.0.3", features = ["macro"] }
+wgpu = "26.0.1"
+winit = "0.29.1"
