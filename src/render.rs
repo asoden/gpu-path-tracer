@@ -13,6 +13,7 @@ use wgpu::{
 struct Uniforms {
     width: u32,
     height: u32,
+    frame_count: u32,
 }
 
 pub struct PathTracer {
@@ -36,19 +37,18 @@ impl PathTracer {
         let (pipeline, layout) = create_pipeline(&device, &shader_module);
 
         // Initialize the uniform buffer.
-        let uniforms = Uniforms { width, height };
+        let uniforms = Uniforms {
+            width,
+            height,
+            frame_count: 0,
+        };
 
         let uniform_buffer = device.create_buffer(&BufferDescriptor {
             label: Some("uniforms"),
             size: std::mem::size_of::<Uniforms>() as u64,
-            usage: BufferUsages::UNIFORM,
-            mapped_at_creation: true,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
-        uniform_buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .copy_from_slice(bytemuck::bytes_of(&uniforms));
-        uniform_buffer.unmap();
 
         // Create the path tracer pipeline bind group.
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
@@ -74,7 +74,12 @@ impl PathTracer {
         }
     }
 
-    pub fn render_frame(&self, target: &TextureView) {
+    pub fn render_frame(&mut self, target: &TextureView) {
+        self.uniforms.frame_count += 1;
+
+        self.queue
+            .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&self.uniforms));
+
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
