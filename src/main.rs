@@ -53,21 +53,13 @@ async fn main() -> Result<()> {
                     window.request_redraw();
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
-                    let delta = match delta {
-                        MouseScrollDelta::PixelDelta(delta) => 0.001 * delta.y as f32,
-                        MouseScrollDelta::LineDelta(_, y) => y * 0.1,
-                    };
-                    camera.zoom(delta);
+                    handle_zoom(delta, &mut camera, &mut renderer);
                 }
                 _ => (),
             },
             Event::DeviceEvent { event, .. } => match event {
                 DeviceEvent::MouseWheel { delta } => {
-                    let delta = match delta {
-                        MouseScrollDelta::PixelDelta(delta) => 0.001 * delta.y as f32,
-                        MouseScrollDelta::LineDelta(_, y) => y * 0.1,
-                    };
-                    camera.zoom(delta);
+                    handle_zoom(delta, &mut camera, &mut renderer);
                 }
                 _ => (),
             },
@@ -76,6 +68,15 @@ async fn main() -> Result<()> {
     })?;
 
     Ok(())
+}
+
+fn handle_zoom(delta: MouseScrollDelta, camera: &mut Camera, renderer: &mut PathTracer) {
+    let delta = match delta {
+        MouseScrollDelta::PixelDelta(delta) => 0.001 * delta.y as f32,
+        MouseScrollDelta::LineDelta(_, y) => y * 0.1,
+    };
+    camera.zoom(delta);
+    renderer.reset_samples();
 }
 
 async fn connect_to_gpu(window: &Window) -> Result<(wgpu::Device, wgpu::Queue, wgpu::Surface<'_>)> {
