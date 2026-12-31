@@ -3,18 +3,22 @@ use std::borrow::Cow;
 use bytemuck::{Pod, Zeroable};
 
 use wgpu::{
-    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, Buffer, BufferBinding, BufferDescriptor, BufferUsages, Device,
-    PipelineLayoutDescriptor, Queue, RenderPipeline, ShaderModule, ShaderModuleDescriptor,
-    ShaderStages, Texture, TextureDescriptor, TextureUsages, TextureView, TextureViewDescriptor,
+    BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, Buffer,
+    BufferDescriptor, BufferUsages, Device, PipelineLayoutDescriptor, Queue, RenderPipeline,
+    ShaderModule, ShaderModuleDescriptor, ShaderStages, Texture, TextureDescriptor, TextureUsages,
+    TextureView,
 };
+
+use crate::camera::{Camera, CameraUniforms};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 struct Uniforms {
+    camera: CameraUniforms,
     width: u32,
     height: u32,
     frame_count: u32,
+    _pad: u32,
 }
 
 pub struct PathTracer {
@@ -39,9 +43,11 @@ impl PathTracer {
 
         // Initialize the uniform buffer.
         let uniforms = Uniforms {
+            camera: CameraUniforms::zeroed(),
             width,
             height,
             frame_count: 0,
+            _pad: 0,
         };
 
         let uniform_buffer = device.create_buffer(&BufferDescriptor {
@@ -65,7 +71,8 @@ impl PathTracer {
         }
     }
 
-    pub fn render_frame(&mut self, target: &TextureView) {
+    pub fn render_frame(&mut self, camera: &Camera, target: &TextureView) {
+        self.uniforms.camera = *camera.uniforms();
         self.uniforms.frame_count += 1;
 
         self.queue

@@ -2,12 +2,20 @@ const MAX_PATH_LENGTH: u32 = 13u;
 const EPSILON: f32 = 1e-3;
 
 struct Uniforms {
+    camera: CameraUniforms,
     width: u32,
     height: u32,
     frame_count: u32,
 }
 @group(0) @binding(0)
 var<uniform> uniforms: Uniforms;
+
+struct CameraUniforms {
+    origin: vec3f,
+    u: vec3f,
+    v: vec3f,
+    w: vec3f,
+}
 
 struct Rng {
     state: u32,
@@ -172,7 +180,7 @@ fn path_tracer_vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4f {
 fn path_tracer_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     init_rng(vec2u(pos.xy));
 
-    let origin = vec3(0.0);
+    let origin = uniforms.camera.origin;
     let focus_distance = 1.0;
     let aspect_ratio = f32(uniforms.width) / f32(uniforms.height);
 
@@ -185,7 +193,14 @@ fn path_tracer_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // Map `uv` from y-down (normalized) viewport coordinates to camera coordinates.
     uv = (2.0 * uv - vec2(1.0)) * vec2(aspect_ratio, -1.0);
 
-    let direction = vec3(uv, -focus_distance);
+    // Compute the world-space ray direction by rotating the camera-space vector into a new
+    // basis.
+    let camera_rotation = mat3x3(
+            uniforms.camera.u,
+            uniforms.camera.v,
+            uniforms.camera.w,
+        );
+    let direction = camera_rotation * vec3(uv, focus_distance);
     var ray = Ray(origin, direction);
     var throughput = vec3f(1.);
     var radiance_sample = vec3(0.);
