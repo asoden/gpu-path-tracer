@@ -1,3 +1,6 @@
+const MAX_PATH_LENGTH: u32 = 6u;
+const EPSILON: f32 = 1e-3;
+
 struct Uniforms {
     width: u32,
     height: u32,
@@ -71,6 +74,10 @@ fn no_intersection() -> Intersection {
     return Intersection(vec3(0.0), -1);
 }
 
+fn is_intersection_valid(hit: Intersection) -> bool {
+    return hit.t > 0.0;
+}
+
 struct Sphere {
     center: vec3f,
     radius: f32,
@@ -100,6 +107,33 @@ fn intersect_sphere(ray: Ray, sphere: Sphere) -> Intersection {
     let p = point_on_ray(ray, t);
     let N = (p - sphere.center) / sphere.radius;
     return Intersection(N, t);
+}
+
+fn intersect_scene(ray: Ray) -> Intersection {
+    var closest_hit = Intersection(vec3(0.0), FLT_MAX);
+    for(var i = 0u; i < OBJECT_COUNT; i += 1u) {
+        let sphere = spheres[i];
+        let hit = intersect_sphere(ray, sphere);
+        if hit.t > 0.0 && hit.t < closest_hit.t {
+            closest_hit = hit;
+        }
+    }
+    if closest_hit.t < FLT_MAX {
+        return closest_hit;
+    }
+    return no_intersection();
+}
+
+struct Scatter {
+    attenuation: vec3f,
+    ray: Ray,
+}
+
+fn scatter(input_ray: Ray, hit: Intersection) -> Scatter {
+    let scattered = reflect(input_ray.direction, hit.normal);
+    let output_ray = Ray(point_on_ray(input_ray, hit.t) + hit.normal * EPSILON, scattered);
+    let attenuation = vec3(0.4);
+    return Scatter(attenuation, output_ray);
 }
 
 struct Ray {
@@ -148,23 +182,23 @@ fn path_tracer_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     uv = (2.0 * uv - vec2(1.0)) * vec2(aspect_ratio, -1.0);
 
     let direction = vec3(uv, -focus_distance);
-    let ray = Ray(origin, direction);
+    var ray = Ray(origin, direction);
+    var throughput = vec3f(1.);
+    var radiance_sample = vec3(0.);
 
-    var closest_hit = Intersection(vec3(0.), FLT_MAX);
-    for(var i = 0u; i < OBJECT_COUNT; i += 1u) {
-        var sphere = spheres[i];
-        // sphere.radius += sin(f32(uniforms.frame_count) * 0.02) * 0.2;
-        let hit = intersect_sphere(ray, sphere);
-        if hit.t > 0. && hit.t < closest_hit.t {
-            closest_hit = hit;
+    var path_length = 0u;
+    while path_length < MAX_PATH_LENGTH {
+        let hit = intersect_scene(ray);
+        if !is_intersection_valid(hit) {
+            // If no intersection was found, return the color of the sky and terminate the path.
+            radiance_sample += throughput * sky_color(ray);
+            break;
         }
-    }
 
-    var radiance_sample: vec3f;
-    if closest_hit.t < FLT_MAX {
-        radiance_sample = vec3(0.5 * closest_hit.normal + vec3(0.5));
-    } else {
-        radiance_sample = sky_color(ray);
+        let scattered = scatter(ray, hit);
+        throughput *= scattered.attenuation;
+        ray = scattered.ray;
+        path_length += 1u;
     }
 
     // Fectch the old sum of samples.
@@ -180,5 +214,6 @@ fn path_tracer_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     textureStore(radiance_samples_new, vec2u(pos.xy), vec4(new_sum, 0.0));
 
     // Display the average
-    return vec4(new_sum / f32(uniforms.frame_count), 1.0);
+    let color = new_sum / f32(uniforms.frame_count);
+    return vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
 }
