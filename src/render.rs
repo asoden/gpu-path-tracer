@@ -4,8 +4,9 @@ use bytemuck::{Pod, Zeroable};
 
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    Buffer, BufferBinding, BufferDescriptor, BufferUsages, Device, PipelineLayoutDescriptor, Queue,
-    RenderPipeline, ShaderModule, ShaderModuleDescriptor, ShaderStages, TextureView,
+    BindGroupLayoutEntry, Buffer, BufferBinding, BufferDescriptor, BufferUsages, Device,
+    PipelineLayoutDescriptor, Queue, RenderPipeline, ShaderModule, ShaderModuleDescriptor,
+    ShaderStages, Texture, TextureDescriptor, TextureUsages, TextureView, TextureViewDescriptor,
 };
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -24,7 +25,7 @@ pub struct PathTracer {
     uniform_buffer: Buffer,
 
     pipeline: RenderPipeline,
-    bind_group: BindGroup,
+    bind_groups: [BindGroup; 2],
 }
 
 impl PathTracer {
@@ -49,20 +50,10 @@ impl PathTracer {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let radiance_samples = create_sample_texture(&device, width, height);
 
         // Create the path tracer pipeline bind group.
-        let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(BufferBinding {
-                    buffer: &uniform_buffer,
-                    offset: 0,
-                    size: None,
-                }),
-            }],
-        });
+        let bind_groups = create_bind_groups(&device, &layout, &radiance_samples, &uniform_buffer);
 
         Self {
             device,
@@ -70,7 +61,7 @@ impl PathTracer {
             uniforms,
             uniform_buffer,
             pipeline,
-            bind_group,
+            bind_groups,
         }
     }
 
@@ -101,7 +92,11 @@ impl PathTracer {
         });
 
         render_pass.set_pipeline(&self.pipeline);
-        render_pass.set_bind_group(0, &self.bind_group, &[]);
+        render_pass.set_bind_group(
+            0,
+            &self.bind_groups[(&self.uniforms.frame_count % 2) as usize],
+            &[],
+        );
 
         // Draw 1 instance of a polygon with 6 vertices.
         render_pass.draw(0..6, 0..1);
@@ -129,16 +124,38 @@ fn create_pipeline(
 ) -> (RenderPipeline, BindGroupLayout) {
     let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: None,
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
             },
-            count: None,
-        }],
+            BindGroupLayoutEntry {
+                binding: 1,
+                visibility: ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            BindGroupLayoutEntry {
+                binding: 2,
+                visibility: ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
+                count: None,
+            },
+        ],
     });
 
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -175,4 +192,86 @@ fn create_pipeline(
         cache: None,
     });
     (pipeline, bind_group_layout)
+}
+
+fn create_sample_texture(device: &Device, width: u32, height: u32) -> [Texture; 2] {
+    let descriptor = TextureDescriptor {
+        label: Some("radiance samples"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
+        view_formats: &[],
+    };
+
+    [
+        device.create_texture(&descriptor),
+        device.create_texture(&descriptor),
+    ]
+}
+
+fn create_bind_groups(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    textures: &[wgpu::Texture; 2],
+    uniform_buffer: &wgpu::Buffer,
+) -> [wgpu::BindGroup; 2] {
+    let views = [
+        textures[0].create_view(&wgpu::TextureViewDescriptor::default()),
+        textures[1].create_view(&wgpu::TextureViewDescriptor::default()),
+    ];
+    [
+        // Bind group with view[0] assigned to binding 1 and view[1] assigned to binding 2.
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: uniform_buffer,
+                        offset: 0,
+                        size: None,
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&views[1]),
+                },
+            ],
+        }),
+        // Bind group with view[1] assigned to binding 1 and view[0] assigned to binding 2.
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: uniform_buffer,
+                        offset: 0,
+                        size: None,
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&views[0]),
+                },
+            ],
+        }),
+    ]
 }
