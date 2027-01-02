@@ -59,12 +59,14 @@ fn rand_f32() -> f32 {
 }
 
 const FLT_MAX: f32 = 3.40282346638528859812e+38;
-const OBJECT_COUNT: u32 = 2;
-alias Spheres = array<Sphere, 2>;
+const OBJECT_COUNT: u32 = 4;
+alias Spheres = array<Sphere, 4>;
 var<private> spheres: Spheres =
     Spheres(
-        Sphere(/*center*/ vec3(0., 0., -1.), /*radius*/ 0.5, /*color*/ vec3(0.5, 0.4, 0.)),
-        Sphere(/*center*/ vec3(0., -100.5, -1.), /*radius*/ 100., /*color*/ vec3(0.7, 0.4, 0.6)),
+        Sphere(/*center*/ vec3(1., 0., -1.), /*radius*/ 0.5, /*color*/ vec3(0.5, 0.4, 0.)),
+        Sphere(/*center*/ vec3(-1., 0., -1.), /*radius*/ 0.5, /*color*/ vec3(0.2, 0.5, 0.2)),
+        Sphere(/*center*/ vec3(0., -1.1, -1.), /*radius*/ 0.5, /*color*/ vec3(0.7, 0.4, 0.6)),
+        Sphere(/*center*/ vec3(0., 1.1, -1.), /*radius*/ 0.5, /*color*/ vec3(0.2, 0.2, 1.)),
     );
 
 alias TriangleVertices = array<vec2f, 6>;

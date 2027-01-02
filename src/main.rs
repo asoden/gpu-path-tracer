@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use wgpu::TextureViewDescriptor;
-use winit::event::{DeviceEvent, Event, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, Event, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{Window, WindowBuilder};
 
@@ -27,11 +27,11 @@ async fn main() -> Result<()> {
 
     let (device, queue, surface) = connect_to_gpu(&window).await?;
     let mut renderer = PathTracer::new(device, queue, WIDTH, HEIGHT);
-    let mut camera = Camera::look_at(
-        Vec3::new(0.0, 0.75, 1.0),
-        Vec3::new(0.0, -0.5, -1.0),
-        Vec3::new(0.0, 1.0, 0.0),
-    );
+    let mut camera =
+        Camera::from_spherical_coords(Vec3::new(0., 0., -1.), Vec3::new(0., 1., 0.), 2., 0., 0.);
+
+    let mut left_mouse_button_pressed = false;
+    let mut right_mouse_button_pressed = false;
 
     event_loop.run(|event, control_handle| {
         control_handle.set_control_flow(ControlFlow::Poll);
@@ -52,6 +52,14 @@ async fn main() -> Result<()> {
                     frame.present();
                     window.request_redraw();
                 }
+                WindowEvent::MouseInput { state, button, .. } => {
+                    let pressed = state == ElementState::Pressed;
+                    match button {
+                        MouseButton::Left => left_mouse_button_pressed = pressed,
+                        MouseButton::Right => right_mouse_button_pressed = pressed,
+                        _ => (),
+                    }
+                }
                 WindowEvent::MouseWheel { delta, .. } => {
                     handle_zoom(delta, &mut camera, &mut renderer);
                 }
@@ -60,6 +68,18 @@ async fn main() -> Result<()> {
             Event::DeviceEvent { event, .. } => match event {
                 DeviceEvent::MouseWheel { delta } => {
                     handle_zoom(delta, &mut camera, &mut renderer);
+                }
+                DeviceEvent::MouseMotion { delta: (dx, dy) } => {
+                    let dx = dx as f32 * 0.01;
+                    let dy = dy as f32 * -0.01;
+                    if left_mouse_button_pressed {
+                        camera.orbit(dx, dy);
+                        renderer.reset_samples();
+                    }
+                    if right_mouse_button_pressed {
+                        camera.pan(dx, dy);
+                        renderer.reset_samples();
+                    }
                 }
                 _ => (),
             },
